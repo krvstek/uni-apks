@@ -62,11 +62,12 @@ class GitHubScraper(BaseScraper):
             self.fetch_metadata(url)
 
         version_f = version.replace(" ", "").lstrip("v")
+        version_re = re.compile(rf"(?<![\d.]){re.escape(version_f)}(?!\.?\d)") if version_f else None
         apk_assets = [a for a in self._assets if a["name"].endswith((".apk", ".apkm"))]
-        asset = None
+        candidates: list[tuple[tuple[bool, bool], dict[str, Any]]] = []
         for a in apk_assets:
             name = a["name"]
-            if version_f and version_f not in name:
+            if version_re and not version_re.search(name):
                 continue
 
             m = _ARCH_SUFFIX.search(name)
@@ -76,12 +77,12 @@ class GitHubScraper(BaseScraper):
             if arch not in ("all", "both") and file_arch not in (arch, "all"):
                 continue
 
-            asset = a
-            break
+            candidates.append(((name.endswith(".apkm"), file_arch != arch), a))
 
-        if asset is None:
-            raise GitHubReleasesError(f"No matching variant found for arch '{arch}'")
+        if not candidates:
+            raise GitHubReleasesError(f"No matching variant found for version '{version}' and arch '{arch}'")
 
+        asset = min(candidates, key=lambda c: c[0])[1]
         is_bundle = asset["name"].endswith(".apkm")
         out_path = dest.with_suffix(".apkm") if is_bundle else dest
         self.net.download(asset["browser_download_url"], out_path, headers=self.net.gh_headers | {"Accept": "application/octet-stream"})
