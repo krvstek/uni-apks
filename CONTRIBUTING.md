@@ -82,7 +82,7 @@ apkmirror-dlurl = "https://www.apkmirror.com/apk/inc/app"
 | `parallel-jobs` | Number of concurrent builds | `CPU count` | **Global only** |
 | `strict-sigcheck` | Fail the build if an app is missing from `sig.txt` (see note below) | `true` | **Global only** |
 | `cli-version` | CLI version to fetch (`latest`, `dev`, or a specific version string) | `latest` | Global / Brand / Per-app |
-| `cli-source` | GitHub or GitLab repo for CLI (`github:owner/repo` or `gitlab:owner/repo`) | `github:MorpheApp/morphe-desktop` | Global / Brand / Per-app |
+| `cli-source` | GitHub, GitLab, or Codeberg repo for CLI (`github:owner/repo`, `gitlab:owner/repo`, or `codeberg:owner/repo`) | `github:MorpheApp/morphe-desktop` | Global / Brand / Per-app |
 | `arch` | Target architecture (`arm64-v8a`, `armeabi-v7a`, `both`, `all`, `x86_64`, `x86`) | `arm64-v8a` | Global / Brand / Per-app |
 | `dpi` | Target screen DPI (`nodpi`, `480dpi`, `all`, or comma-separated fallback list) | `nodpi` (with fallback) | Global / Brand / Per-app |
 | `track-apk` | Trigger builds when a newer APK version is found on download source, even if there are no new patch releases | `false` | Global / Brand / Per-app |
@@ -101,7 +101,7 @@ apkmirror-dlurl = "https://www.apkmirror.com/apk/inc/app"
 
 | Field | Description | Default |
 |:-----:|:-----------:|:-------:|
-| key | Patch source (`github:owner/repo` or `gitlab:owner/repo`) | - |
+| key | Patch source (`github:owner/repo`, `gitlab:owner/repo`, `codeberg:owner/repo`, or `json:https://.../patches-bundle.json`) | - |
 | `version` | Version to fetch (`latest`, `dev`, or a specific tag) | `latest` |
 | `include` | List of patch names to apply from this source. Empty list applies all patches | `[]` |
 | `exclude` | List of patch names to explicitly disable from this source | `[]` |

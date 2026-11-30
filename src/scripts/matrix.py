@@ -36,20 +36,34 @@ def _parse_iso_utc(ts: str) -> datetime:
     return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
 
 def _fetch_latest_release(source: str, net: NetworkManager, version: str = "latest") -> tuple[str, str]:
+    scheme, _, clean_src = source.partition(":")
+    if scheme == "json":
+        manifest = json.loads(net.get(clean_src.strip()))
+        return str(manifest.get("description") or ""), str(manifest.get("created_at") or "").strip()
+
     if manifest := fetch_patches_manifest(source, version, net):
         created_at = str(manifest.get("created_at") or "").strip()
         if created_at:
             return str(manifest.get("description") or ""), created_at
 
-    scheme, _, clean_src = source.partition(":")
     upstream_rel: dict[str, Any]
     if scheme == "gitlab":
         project = clean_src.replace("/", "%2F")
         upstream_rel = json.loads(net.get(f"https://gitlab.com/api/v4/projects/{project}/releases/permalink/latest"))
         changelog_text = str(upstream_rel.get("description") or "")
         upstream_date = str(upstream_rel.get("released_at") or "")
+    elif scheme == "codeberg":
+        cb_headers = {"Accept": "application/json"}
+        if version == "dev":
+            raw_releases: list[dict[str, Any]] = json.loads(net.get(f"https://codeberg.org/api/v1/repos/{clean_src}/releases?limit=50", headers=cb_headers))
+            releases = [r for r in raw_releases if isinstance(r, dict) and not r.get("draft")]
+            upstream_rel = releases[0] if releases else {}
+        else:
+            upstream_rel = json.loads(net.get(f"https://codeberg.org/api/v1/repos/{clean_src}/releases/latest", headers=cb_headers))
+        changelog_text = str(upstream_rel.get("body") or "")
+        upstream_date = str(upstream_rel.get("published_at") or upstream_rel.get("created_at") or "")
     elif version == "dev":
-        releases: list[dict[str, Any]] = json.loads(net.get(f"https://api.github.com/repos/{clean_src}/releases?per_page=1", headers=net.gh_headers))
+        releases = json.loads(net.get(f"https://api.github.com/repos/{clean_src}/releases?per_page=1", headers=net.gh_headers))
         upstream_rel = releases[0] if releases else {}
         changelog_text = str(upstream_rel.get("body") or "")
         upstream_date = str(upstream_rel.get("published_at") or "")

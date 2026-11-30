@@ -118,7 +118,7 @@ class NetworkManager:
             try:
                 with _get_lock(self._domain_locks, self._domain_mu, netloc):
                     time.sleep(0.5)
-                    resp = self.session.get(url, timeout=(5, 10), allow_redirects=True, headers=headers, verify=True)
+                    resp = self.session.get(url, timeout=(5, 30), allow_redirects=True, headers=headers, verify=True)
 
                 if _is_challenge(resp):
                     epr(f"JS challenge detected for {url}, attempting solver bypass ({attempt}/{_MAX_ATTEMPTS})")

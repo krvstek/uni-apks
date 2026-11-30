@@ -12,9 +12,9 @@
 # See the AUTHORS file in the root directory for details.
 # ---------------------------------------------------------
 
+import hashlib
 import json
 import re
-import time
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -24,7 +24,7 @@ from src.core.logger import pr, wpr
 from src.core.network import NetworkError, NetworkManager
 
 APKSIGNER: Path = Path("bin/apksigner.jar")
-_KNOWN_PREFIXES: tuple[str, ...] = ("gitlab:", "github:")
+_KNOWN_PREFIXES: tuple[str, ...] = ("gitlab:", "github:", "codeberg:", "json:")
 
 
 class PrebuiltsError(Exception):
@@ -34,10 +34,20 @@ def ver_key(ver: str) -> tuple[int, ...]:
     base = ver.partition("-")[0]
     return tuple(int(x) for x in re.findall(r"\d+", base)) or (0,)
 
-def _strip_src_prefix(src: str) -> str:
+def _parse_src(src: str) -> tuple[str, str]:
     for prefix in _KNOWN_PREFIXES:
         if src.startswith(prefix):
-            return src.removeprefix(prefix)
+            scheme = prefix.removesuffix(":")
+            value = src.removeprefix(prefix).strip()
+            if scheme == "json":
+                parsed = urlparse(value)
+                if parsed.scheme not in ("http", "https") or not parsed.netloc or not parsed.path.lower().endswith(".json"):
+                    raise PrebuiltsError(f"Invalid JSON source URL {src!r}")
+                return scheme, value
+            clean = value.strip("/").removesuffix(".git").strip("/")
+            if "/" not in clean:
+                raise PrebuiltsError(f"Invalid {scheme} source {src!r}, expected '{prefix}owner/repo'")
+            return scheme, clean
     raise PrebuiltsError(f"Unknown source scheme in {src!r}, expected one of {_KNOWN_PREFIXES}")
 
 def get_highest_ver(versions: list[str]) -> str:
@@ -47,8 +57,10 @@ def get_highest_ver(versions: list[str]) -> str:
     return max(clean, key=ver_key)
 
 def fetch_cli(cli_src: str, cli_ver: str, net: NetworkManager) -> Path:
-    cli_org = _strip_src_prefix(cli_src).partition("/")[0]
-    cli_dir = TEMP_DIR / cli_org.lower()
+    scheme, clean = _parse_src(cli_src)
+    if scheme == "json":
+        raise PrebuiltsError(f"JSON source is not supported for CLI: {cli_src!r}")
+    cli_dir = TEMP_DIR / clean.partition("/")[0].lower()
     cli_dir.mkdir(parents=True, exist_ok=True)
     jar, changelog = _fetch_single_asset(cli_src, "CLI", cli_ver, "jar", cli_dir, net)
     if changelog:
@@ -57,8 +69,12 @@ def fetch_cli(cli_src: str, cli_ver: str, net: NetworkManager) -> Path:
     return jar
 
 def fetch_mpp(src: str, ver: str, net: NetworkManager) -> Path:
-    org = _strip_src_prefix(src).partition("/")[0]
-    cl_dir = TEMP_DIR / org.lower()
+    scheme, clean = _parse_src(src)
+    if scheme == "json":
+        host = (urlparse(clean).hostname or "json").lower()
+        cl_dir = TEMP_DIR / f"json-{host}-{hashlib.sha256(clean.encode()).hexdigest()[:8]}"
+    else:
+        cl_dir = TEMP_DIR / clean.partition("/")[0].lower()
     cl_dir.mkdir(parents=True, exist_ok=True)
     mpp, changelog = _fetch_single_asset(src, "Patches", ver, "mpp", cl_dir, net)
     if changelog:
@@ -86,92 +102,91 @@ def _get_target_asset(assets: list[dict[str, Any]], ext: str, src: str, ver: str
         wpr(f"More than 1 asset found for {src} @ {ver}, falling back to the first one")
     return target[0]
 
-def _build_changelog(tag: str, org: str, name: str, tag_name: str, gitlab: bool, clean_src: str) -> str:
-    changelog = f"> ⚙️ » {tag}: `{org}/{name}`  \n"
-    if tag == "Patches" and tag_name:
-        if gitlab:
-            changelog += f"[🔗 » Changelog](https://gitlab.com/{clean_src}/-/releases/{tag_name})\n\n"
-        else:
-            changelog += f"[🔗 » Changelog](https://github.com/{clean_src}/releases/tag/{tag_name})\n\n"
+def _build_changelog(tag: str, label: str, name: str, tag_name: str, scheme: str, clean_src: str, page_url: str = "") -> str:
+    changelog = f"> ⚙️ » {tag}: `{label}/{name}`  \n"
+    if tag == "Patches":
+        url = page_url
+        if not url and tag_name:
+            if scheme == "gitlab":
+                url = f"https://gitlab.com/{clean_src}/-/releases/{tag_name}"
+            elif scheme == "codeberg":
+                url = f"https://codeberg.org/{clean_src}/releases/tag/{tag_name}"
+            elif scheme == "github":
+                url = f"https://github.com/{clean_src}/releases/tag/{tag_name}"
+        if url:
+            changelog += f"[🔗 » Changelog]({url})\n\n"
     return changelog
 
 def fetch_patches_manifest(src: str, ver: str, net: NetworkManager) -> dict[str, Any] | None:
-    if ver not in ("latest", "dev"):
-        return None
-
-    gitlab = src.startswith("gitlab:")
-    clean_src = _strip_src_prefix(src)
-    branch = "dev" if ver == "dev" else "main"
-    url = (
-        f"https://gitlab.com/{clean_src}/-/raw/{branch}/patches-bundle.json"
-        if gitlab
-        else f"https://raw.githubusercontent.com/{clean_src}/{branch}/patches-bundle.json"
-    )
+    scheme, clean_src = _parse_src(src)
+    if scheme == "json":
+        url = clean_src
+    else:
+        if ver not in ("latest", "dev"):
+            return None
+        branch = "dev" if ver == "dev" else "main"
+        if scheme == "gitlab":
+            url = f"https://gitlab.com/{clean_src}/-/raw/{branch}/patches-bundle.json"
+        elif scheme == "codeberg":
+            url = f"https://codeberg.org/{clean_src}/raw/branch/{branch}/patches-bundle.json"
+        else:
+            url = f"https://raw.githubusercontent.com/{clean_src}/{branch}/patches-bundle.json"
     try:
         data = json.loads(net.get(url))
     except (NetworkError, json.JSONDecodeError, ValueError):
         return None
     return data if isinstance(data, dict) else None
 
-def _asset_name_from_url(download_url: str, version: str, ext: str) -> str:
-    raw_name = re.sub(r'[<>:"/\\|?*]', "_", urlparse(download_url).path.rsplit("/", 1)[-1]).strip()
-    if raw_name.lower().endswith(f".{ext.lower()}"):
-        return raw_name
-
-    if raw_name:
-        return f"{raw_name}.{ext}"
-
-    return f"patches-{version.lstrip('vV')}.{ext}"
-
-def _resolve_raw_asset(src: str, clean_src: str, ver: str, ext: str, gitlab: bool, net: NetworkManager) -> tuple[str, str, str] | None:
-    if ext == "mpp" and ver in ("latest", "dev"):
+def _resolve_raw_asset(src: str, scheme: str, clean_src: str, ver: str, ext: str, net: NetworkManager) -> tuple[str, str, str, str] | None:
+    if ext == "mpp" and (scheme == "json" or ver in ("latest", "dev")):
         manifest = fetch_patches_manifest(src, ver, net)
         if not manifest:
+            if scheme == "json":
+                raise PrebuiltsError(f"Failed to fetch JSON patch manifest from '{src}'")
             return None
 
         version = str(manifest.get("version") or "").strip()
         download_url = str(manifest.get("download_url") or "").strip()
         if not version or not download_url:
+            if scheme == "json":
+                raise PrebuiltsError(f"Invalid JSON patch manifest from '{src}': missing 'version' or 'download_url'")
             return None
 
-        tag_name = version if version.lower().startswith("v") else f"v{version}"
-        return tag_name, _asset_name_from_url(download_url, version, ext), download_url
+        if scheme == "json" and ver not in ("latest", "dev", "*") and version.lstrip("vV").lower() != ver.lstrip("vV").lower():
+            raise PrebuiltsError(f"JSON source '{src}' provides version '{version}', requested '{ver}'")
 
-    if gitlab:
+        clean_ver = version.lstrip("vV")
+        tag_name = version if version.lower().startswith("v") else f"v{version}"
+        page_url = str(manifest.get("page_url") or "").strip()
+        name = Path(urlparse(download_url).path).name
+        if not name.lower().endswith(f".{ext.lower()}"):
+            name = f"patches-{clean_ver}.{ext}"
+        elif clean_ver and clean_ver.lower() not in name.lower():
+            name = f"{name[: -(len(ext) + 1)]}-{clean_ver}.{ext}"
+        return tag_name, name, download_url, page_url
+
+    if scheme == "gitlab":
         return None
 
-    if ext == "jar":
-        repo = clean_src.partition("/")[2]
-        if not repo:
-            return None
-
-        if ver in ("latest", "dev"):
-            branch = "dev" if ver == "dev" else "main"
-            props_url = f"https://raw.githubusercontent.com/{clean_src}/refs/heads/{branch}/gradle.properties?t={int(time.time() // 60)}"
-            try:
-                props = net.get(props_url, headers={"Cache-Control": "no-cache"})
-            except NetworkError:
-                return None
-            m = re.search(r"^\s*version\s*=\s*(\S+)", props, re.MULTILINE)
-            if not m:
-                return None
-            raw_ver = m.group(1).strip()
-            if ver == "latest" and "dev" in raw_ver.lower():
-                return None
-            clean_ver = raw_ver.lstrip("vV")
-            tag_name = f"v{clean_ver}"
-        elif ver != "*":
+    if scheme == "codeberg":
+        if ext == "mpp" and ver not in ("latest", "dev", "*"):
             clean_ver = ver.lstrip("vV")
-            tag_name = ver
-        else:
-            return None
-        asset_name = f"{repo}-{clean_ver}-all.jar"
-        return tag_name, asset_name, f"https://github.com/{clean_src}/releases/download/{tag_name}/{asset_name}"
+            asset_name = f"patches-{clean_ver}.mpp"
+            return ver, asset_name, f"https://codeberg.org/{clean_src}/releases/download/{ver}/{asset_name}", ""
+        return None
 
-    if ext == "mpp" and ver not in ("latest", "dev", "*"):
-        clean_ver = ver.lstrip("vV")
-        asset_name = f"patches-{clean_ver}.mpp"
-        return ver, asset_name, f"https://github.com/{clean_src}/releases/download/{ver}/{asset_name}"
+    if ext == "jar" and ver in ("latest", "dev"):
+        repo = clean_src.partition("/")[2]
+        branch = "dev" if ver == "dev" else "main"
+        try:
+            props = net.get(f"https://raw.githubusercontent.com/{clean_src}/{branch}/gradle.properties")
+        except NetworkError:
+            return None
+        if not (m := re.search(r"^\s*version\s*=\s*(\S+)", props, re.MULTILINE)):
+            return None
+        clean_ver = m.group(1).lstrip("vV")
+        asset_name = f"{repo}-{clean_ver}-all.jar"
+        return f"v{clean_ver}", asset_name, f"https://github.com/{clean_src}/releases/download/v{clean_ver}/{asset_name}", ""
 
     return None
 
@@ -181,70 +196,91 @@ def _cleanup_old_assets(cl_dir: Path, keep: Path, ext: str) -> None:
             old_file.unlink(missing_ok=True)
 
 def _fetch_single_asset(src: str, tag: str, ver: str, ext: str, cl_dir: Path, net: NetworkManager) -> tuple[Path, str]:
-    gitlab = src.startswith("gitlab:")
-    clean_src = _strip_src_prefix(src)
-    org = clean_src.partition("/")[0]
-    if resolved := _resolve_raw_asset(src, clean_src, ver, ext, gitlab, net):
-        tag_name, asset_name, download_url = resolved
+    scheme, clean_src = _parse_src(src)
+    label = (urlparse(clean_src).hostname or "json").lower() if scheme == "json" else clean_src.partition("/")[0]
+    if resolved := _resolve_raw_asset(src, scheme, clean_src, ver, ext, net):
+        tag_name, asset_name, download_url, page_url = resolved
         if file := _find_cached(cl_dir, tag_name, ext):
-            return file, _build_changelog(tag, org, file.name, tag_name, gitlab, clean_src)
+            return file, _build_changelog(tag, label, file.name, tag_name, scheme, clean_src, page_url)
 
         file = cl_dir / asset_name
         pr(f"Getting '{asset_name}' from '{download_url}'")
         try:
             net.download(download_url, file)
             _cleanup_old_assets(cl_dir, file, ext)
-            return file, _build_changelog(tag, org, asset_name, tag_name, gitlab, clean_src)
+            return file, _build_changelog(tag, label, asset_name, tag_name, scheme, clean_src, page_url)
         except NetworkError as exc:
+            if scheme == "json":
+                raise PrebuiltsError(f"Failed to download '{asset_name}' from '{download_url}': {exc}") from exc
             wpr(f"Direct download failed for {src} @ {tag_name}, falling back to releases API: {exc}")
 
-    if gitlab:
+    is_gitlab = scheme == "gitlab"
+    is_codeberg = scheme == "codeberg"
+    cb_headers = {"Accept": "application/json"}
+
+    if is_gitlab:
         project = clean_src.replace("/", "%2F")
         base_url = f"https://gitlab.com/api/v4/projects/{project}/releases"
+    elif is_codeberg:
+        base_url = f"https://codeberg.org/api/v1/repos/{clean_src}/releases"
     else:
         base_url = f"https://api.github.com/repos/{clean_src}/releases"
 
     release: dict[str, Any] = {}
     if ver == "dev":
-        releases = json.loads(net.get(base_url) if gitlab else net.get(base_url, headers=net.gh_headers))
-        ver = get_highest_ver([r["tag_name"] for r in releases if r.get("tag_name")])
+        if is_codeberg:
+            raw_releases = json.loads(net.get(f"{base_url}?limit=50", headers=cb_headers))
+            releases = [r for r in raw_releases if isinstance(r, dict) and r.get("tag_name") and not r.get("draft")]
+            if not releases:
+                raise PrebuiltsError(f"No releases found for {src}")
+            ver = get_highest_ver([r["tag_name"] for r in releases])
+            release = next((r for r in releases if r["tag_name"] == ver), {})
+        else:
+            releases = json.loads(net.get(base_url) if is_gitlab else net.get(base_url, headers=net.gh_headers))
+            ver = get_highest_ver([r["tag_name"] for r in releases if r.get("tag_name")])
     elif ver == "latest":
-        latest_url = f"{base_url}/permalink/latest" if gitlab else f"{base_url}/latest"
-        release = json.loads(net.get(latest_url) if gitlab else net.get(latest_url, headers=net.gh_headers))
+        if is_codeberg:
+            release = json.loads(net.get(f"{base_url}/latest", headers=cb_headers))
+        else:
+            latest_url = f"{base_url}/permalink/latest" if is_gitlab else f"{base_url}/latest"
+            release = json.loads(net.get(latest_url) if is_gitlab else net.get(latest_url, headers=net.gh_headers))
         ver = release.get("tag_name", "")
 
     if file := _find_cached(cl_dir, ver, ext):
-        tag_name = _tag_from_filename(file)
-        return file, _build_changelog(tag, org, file.name, tag_name, gitlab, clean_src)
+        tag_name = _tag_from_filename(file) or ver
+        return file, _build_changelog(tag, label, file.name, tag_name, scheme, clean_src)
 
     if not release:
-        release_url = f"{base_url}/{ver}" if gitlab else f"{base_url}/tags/{ver}"
-        release = json.loads(net.get(release_url) if gitlab else net.get(release_url, headers=net.gh_headers))
+        if is_codeberg:
+            release = json.loads(net.get(f"{base_url}/tags/{ver}", headers=cb_headers))
+        else:
+            release_url = f"{base_url}/{ver}" if is_gitlab else f"{base_url}/tags/{ver}"
+            release = json.loads(net.get(release_url) if is_gitlab else net.get(release_url, headers=net.gh_headers))
 
-    raw_assets = release.get("assets", {}).get("links", []) if gitlab else release.get("assets", [])
+    if is_gitlab:
+        raw_assets = (release.get("assets") or {}).get("links") or []
+    else:
+        raw_assets = release.get("assets") or []
     asset = _get_target_asset(raw_assets, ext, src, ver)
     file = cl_dir / asset["name"]
 
-    if gitlab:
+    if is_gitlab:
         asset_url = asset.get("direct_asset_url") or asset["url"]
         pr(f"Getting '{asset['name']}' from '{asset_url}'")
         net.download(asset_url, file)
-    elif browser_url := asset.get("browser_download_url"):
-        pr(f"Getting '{asset['name']}' from '{browser_url}'")
-        try:
-            net.download(browser_url, file)
-        except NetworkError:
-            asset_url = asset["url"]
-            pr(f"Retrying '{asset['name']}' from '{asset_url}'")
-            net.download(asset_url, file, headers=net.gh_headers | {"Accept": "application/octet-stream"})
-    else:
-        asset_url = asset["url"]
+    elif is_codeberg:
+        asset_url = asset.get("browser_download_url") or asset["url"]
         pr(f"Getting '{asset['name']}' from '{asset_url}'")
-        net.download(asset_url, file, headers=net.gh_headers | {"Accept": "application/octet-stream"})
+        net.download(asset_url, file, headers={"Accept": "application/octet-stream"})
+    else:
+        asset_url = asset.get("browser_download_url") or asset["url"]
+        pr(f"Getting '{asset['name']}' from '{asset_url}'")
+        headers = (net.gh_headers | {"Accept": "application/octet-stream"}) if asset_url == asset["url"] else None
+        net.download(asset_url, file, headers=headers)
 
     _cleanup_old_assets(cl_dir, file, ext)
     tag_name = release.get("tag_name", "")
-    return file, _build_changelog(tag, org, asset["name"], tag_name, gitlab, clean_src)
+    return file, _build_changelog(tag, label, asset["name"], tag_name, scheme, clean_src)
 
 def _find_cached(dir_path: Path, name_ver: str, ext: str) -> Path | None:
     pattern = f"*.{ext}" if name_ver == "*" else f"*{name_ver.lstrip('v')}*.{ext}"
