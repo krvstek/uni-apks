@@ -23,6 +23,9 @@ from src.core.logger import pr, wpr
 from src.core.prebuilts import get_highest_ver
 
 _SECRET_PATTERNS: re.Pattern[str] = re.compile(r"(keystore-password=|keystore-entry-password=)\S+")
+_DEFAULT_KEYSTORE: Path = Path("uni-apks.keystore")
+_DEFAULT_KEYSTORE_ALIAS: str = "uni-apks"
+_DEFAULT_KEYSTORE_PASS: str = "uni-apks"
 _ARCH_MAP: dict[str, str] = {
     "arm64-v8a": "ARM64_V8A", "armeabi-v7a": "ARMEABI_V7A", 
     "x86": "X86", "x86_64": "X86_64"
@@ -161,11 +164,14 @@ class PatcherCLI:
 
     def patch(self, stock_apk: Path, output_apk: Path, patch_args: list[str]) -> None:
         base_cmd = ["-jar", self.cli_jar, "patch", stock_apk, "-o", output_apk]
-        ks_args: list[str] = []
-        if self.ks_path and (ks_pass := os.getenv("KEYSTORE_PASS")) and (ks_alias := os.getenv("KEYSTORE_ALIAS")):
-            ks_args = [f"--keystore={self.ks_path}", f"--keystore-entry-password={ks_pass}", f"--keystore-password={ks_pass}", f"--signer={ks_alias}", f"--keystore-entry-alias={ks_alias}"]
-        elif Path("morphe.keystore").exists():
-            ks_args = ["--keystore=morphe.keystore"]
+        ks_file: Path | None = None
+        ks_pass = ks_alias = ""
+        if self.ks_path and (env_pass := os.getenv("KEYSTORE_PASS")) and (env_alias := os.getenv("KEYSTORE_ALIAS")):
+            ks_file, ks_pass, ks_alias = self.ks_path, env_pass, env_alias
+        elif _DEFAULT_KEYSTORE.exists():
+            ks_file, ks_pass, ks_alias = _DEFAULT_KEYSTORE, _DEFAULT_KEYSTORE_PASS, _DEFAULT_KEYSTORE_ALIAS
+
+        ks_args = [f"--keystore={ks_file}", f"--keystore-entry-password={ks_pass}", f"--keystore-password={ks_pass}", f"--signer={ks_alias}", f"--keystore-entry-alias={ks_alias}"] if ks_file else []
 
         pr(" ".join(_redact_args(["java", *base_cmd, *ks_args, *patch_args])))
         try:
