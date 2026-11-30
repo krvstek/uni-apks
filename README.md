@@ -50,7 +50,7 @@ This project is open-source and distributed under the **GNU GPLv3** license. You
 
 ## ⚠️ Disclaimer
 
-- This project is **not affiliated with any patch creators mentioned here**, and is intended for educational & personal use only.
+- This project is **not affiliated with Morphe or any other patch or tool creators mentioned here**, and is intended for educational & personal use only.
 - All builds are done using **publicly available tools**. This repository simply automates the process for convenience.
 - Everything happens through the **public GitHub Actions** to ensure security and transparency. For maximum security, you can always build the applications yourself using the provided source code or official methods.
 - The build code is a **complete Python rewrite** based on an adaptation that was first implemented by *[j-hc](https://github.com/j-hc)*. All credits go to him for laying down the initial foundation.
