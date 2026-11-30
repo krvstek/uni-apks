@@ -83,8 +83,8 @@ apkmirror-dlurl = "https://www.apkmirror.com/apk/inc/app"
 | `strict-sigcheck` | Fail the build if an app is missing from `sig.txt` (see note below) | `true` | **Global only** |
 | `cli-version` | CLI version to fetch (`latest`, `dev`, or a specific version string) | `latest` | Global / Brand / Per-app |
 | `cli-source` | GitHub, GitLab, or Codeberg repo for CLI (`github:owner/repo`, `gitlab:owner/repo`, or `codeberg:owner/repo`) | `github:MorpheApp/morphe-desktop` | Global / Brand / Per-app |
-| `arch` | Target architecture (`arm64-v8a`, `armeabi-v7a`, `both`, `all`, `x86_64`, `x86`) | `arm64-v8a` | Global / Brand / Per-app |
-| `dpi` | Target screen DPI (`nodpi`, `480dpi`, `all`, or comma-separated fallback list) | `nodpi` (with fallback) | Global / Brand / Per-app |
+| `arch` | Target architecture (`arm64-v8a`, `armeabi-v7a`, `both`, `all`, `x86_64`, `x86`) | `arm64-v8a` (`armeabi-v7a` for TV, Wear OS and car apps) | Global / Brand / Per-app |
+| `dpi` | Target screen DPI (`nodpi`, `480dpi`, `all`, or comma-separated fallback list) | `nodpi` (with fallback, any DPI for TV, Wear OS and car apps) | Global / Brand / Per-app |
 | `track-apk` | Trigger builds when a newer APK version is found on download source, even if there are no new patch releases | `false` | Global / Brand / Per-app |
 | `brand` | Used in output filenames | `brand folder name` | Brand / Per-app |
 | `enabled` | Set to `false` to skip this brand or entry | `true` | Brand / Per-app |

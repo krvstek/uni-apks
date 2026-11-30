@@ -47,7 +47,7 @@ def _run_java(*args: str | Path, capture: bool = True, timeout: int = 600) -> st
     return combined
 
 def _parse_patch_block(output: str, patch_name: str, pkg_name: str) -> list[str]:
-    pattern = rf"Name:\s*{re.escape(patch_name)}\n.*?Package name:\s*{re.escape(pkg_name)}\s*\n\s*Compatible versions:\s*\n(.*?)(?:\n\s*Package name:|\n\s*Version codes:|\n\n|\Z)"
+    pattern = rf"Name:\s*{re.escape(patch_name)}\n.*?Package name:\s*{re.escape(pkg_name)}\s*\n(?:\s*Form factor:[^\n]*\n)?\s*Compatible versions:\s*\n(.*?)(?:\n\s*Package name:|\n\s*Version codes:|\n\n|\Z)"
     if m := re.search(pattern, output, re.DOTALL | re.IGNORECASE):
         return [v.strip() for v in m.group(1).splitlines() if v.strip()]
     return []
@@ -124,6 +124,14 @@ class PatcherCLI:
             raise PatcherError(f"No patches found for '{pkg_name}'")
         highest = get_highest_ver(versions)
         return (highest, _extract_version_code(versions_output, highest, arch)) if highest else None
+
+    @staticmethod
+    def get_form_factor(list_patches_output: str, pkg_name: str) -> str | None:
+        found = {(m.group(1) or "").strip() for m in re.finditer(rf"Package name:\s*{re.escape(pkg_name)}[ \t]*\n(?:[ \t]*Form factor:[ \t]*(.+)\n)?", list_patches_output)}
+        if len(found) > 1:
+            wpr(f"Patches declare '{pkg_name}' for several form factors ({', '.join(sorted(f or 'Phone' for f in found))}), using phone defaults")
+            return None
+        return next(iter(found), "") or None
 
     @staticmethod
     def resolve_auto_patches(list_patches_output: str) -> tuple[str, str]:

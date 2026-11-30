@@ -85,7 +85,7 @@ def _resolve_version(entry: AppEntry, patcher: PatcherCLI, list_patches: str, pk
         wpr(f"No patch lists version '{version}' for '{entry.table}', patching with '-f'")
     return version, vcode, force
 
-def _download_apk(entry: AppEntry, version: str, arch: str, pkg_name: str, scrapers: dict[str, BaseScraper], dl_from: str, failed_sources: set[str], version_code: str | None = None) -> DownloadResult:
+def _download_apk(entry: AppEntry, version: str, arch: str, dpi: str, pkg_name: str, scrapers: dict[str, BaseScraper], dl_from: str, failed_sources: set[str], version_code: str | None = None) -> DownloadResult:
     arch_f = arch.replace(" ", "")
     version_f = version.replace(" ", "").lstrip("v")
     dpi_suffix = f"_{entry.dpi.replace(' ', '')}" if entry.dpi else ""
@@ -106,9 +106,9 @@ def _download_apk(entry: AppEntry, version: str, arch: str, pkg_name: str, scrap
         url = entry.dl_urls[src]
         pr(f"Downloading '{entry.table}' from '{src}'")
         try:
-            return scrapers[src].download(url, version, stock_apk, arch, entry.dpi, version_code=version_code)
+            return scrapers[src].download(url, version, stock_apk, arch, dpi, version_code=version_code)
         except (NetworkError, ScraperError) as exc:
-            dpi_str = f", dpi='{entry.dpi}'" if entry.dpi else ""
+            dpi_str = f", dpi='{dpi}'" if dpi else ""
             epr(f"Failed to fetch '{entry.table}' from '{src}' (version='{version}', arch='{arch}'{dpi_str}): {exc}")
     raise BuilderError("Stock APK not found")
 
@@ -168,8 +168,14 @@ def _build_single(entry: AppEntry, arch: str, label: str, net: NetworkManager, p
         scrapers = {src: _make_scraper(src, net) for src in entry.dl_urls}
         pkg_name, dl_from, failed_sources = _find_pkg_name(entry, scrapers)
         list_patches = patcher.list_patches(pkg_name, experimental=entry.version == "exp")
+        dpi = entry.dpi
+        if form_factor := patcher.get_form_factor(list_patches, pkg_name):
+            if not entry.explicit_arch:
+                arch = "armeabi-v7a"
+            dpi = dpi or "nodpi,all"
+            pr(f"'{entry.table}' is a {form_factor} app, using arch '{arch}' and dpi '{dpi}'")
         version, vcode, force = _resolve_version(entry, patcher, list_patches, pkg_name, dl_from, scrapers, arch)
-        dl_result = _download_apk(entry, version, arch, pkg_name, scrapers, dl_from, failed_sources, version_code=vcode)
+        dl_result = _download_apk(entry, version, arch, dpi, pkg_name, scrapers, dl_from, failed_sources, version_code=vcode)
         _verify_sig(dl_result, pkg_name, patcher, label, entry.skip_sigcheck, strict_sigcheck)
         apk_output = _apply_patch(entry, arch, version, force, patcher, list_patches, dl_result)
         pr(f"Built {label}: '{apk_output}'")

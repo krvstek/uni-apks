@@ -48,7 +48,7 @@ class _Variant:
     title: str
 
 def _slug(version: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", version.lower()).strip("-")
+    return re.sub(r"[\s._-]+", "-", re.sub(r"[^a-z0-9\s._-]", "", version.lower())).strip("-")
 
 def _release_segment(href: str) -> str:
     return urlparse(href).path.rstrip("/").rpartition("/")[2]
@@ -56,10 +56,10 @@ def _release_segment(href: str) -> str:
 def _match_release(hrefs: Iterable[str], wanted: list[str]) -> str | None:
     hrefs = list(hrefs)
     for v in wanted:
-        target = f"{_slug(v)}-release"
+        target = _slug(v)
         for href in hrefs:
-            seg = _release_segment(href)
-            if seg == target or seg.endswith(f"-{target}"):
+            seg = _release_segment(href).removesuffix("-release").removesuffix("-apk")
+            if seg == target or (seg.endswith(f"-{target}") and not seg.removesuffix(f"-{target}").rpartition("-")[2].isdigit()):
                 return href
     return None
 
