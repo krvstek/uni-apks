@@ -1,6 +1,6 @@
 # ---------------------------------------------------------
 # Copyright (C) 2026 krvstek
-# 
+#
 # DO NOT REMOVE OR ALTER THIS COPYRIGHT HEADER.
 # This file is part of uni-apks.
 # Canonical source: https://github.com/krvstek/uni-apks
