@@ -38,9 +38,12 @@ class BuilderError(Exception):
 def _make_scraper(source: str, net: NetworkManager) -> BaseScraper:
     from src.scrapers.apkmirror import APKMirrorScraper
     from src.scrapers.github import GitHubScraper
+    from src.scrapers.uptodown import UptodownScraper
     match source:
         case "apkmirror":
             return APKMirrorScraper(net)
+        case "uptodown":
+            return UptodownScraper(net)
         case "github":
             return GitHubScraper(net)
         case _:

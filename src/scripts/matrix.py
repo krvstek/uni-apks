@@ -113,11 +113,14 @@ def is_newer_version(new_ver: str, old_ver: str | None) -> bool:
 def _fetch_latest_source_version(entry: AppEntry, net: NetworkManager, scrapers: dict[str, Any]) -> str | None:
     from src.scrapers.apkmirror import APKMirrorScraper
     from src.scrapers.github import GitHubScraper
+    from src.scrapers.uptodown import UptodownScraper
 
     for src, url in entry.dl_urls.items():
         if src not in scrapers:
             if src == "apkmirror":
                 scrapers[src] = APKMirrorScraper(net)
+            elif src == "uptodown":
+                scrapers[src] = UptodownScraper(net)
             elif src == "github":
                 scrapers[src] = GitHubScraper(net)
             else:

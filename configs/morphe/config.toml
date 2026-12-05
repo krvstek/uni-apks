@@ -1,5 +1,6 @@
 [YouTube]
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
+uptodown-dlurl = "https://youtube.en.uptodown.com/android"
 patcher-args = "-e 'Change header' -Ocustom=configs/morphe/assets/YouTube/header -e 'Custom branding' -OcustomIcon=configs/morphe/assets/YouTube/branding -OcustomName=Morphe"
 
 [YouTube.patches]
@@ -7,6 +8,7 @@ patcher-args = "-e 'Change header' -Ocustom=configs/morphe/assets/YouTube/header
 
 [YouTube-Experimental]
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube"
+uptodown-dlurl = "https://youtube.en.uptodown.com/android"
 patcher-args = "-e 'Change header' -Ocustom=configs/morphe/assets/YouTube/header -e 'Custom branding' -OcustomIcon=configs/morphe/assets/YouTube/branding -OcustomName=Morphe"
 version = "exp"
 
@@ -15,6 +17,7 @@ version = "exp"
 
 [Music]
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube-music"
+uptodown-dlurl = "https://youtube-music.en.uptodown.com/android"
 patcher-args = "-e 'Change header' -Ocustom=configs/morphe/assets/Music/header -e 'Custom branding' -OcustomIcon=configs/morphe/assets/Music/branding -OcustomName='Morphe Music'"
 
 [Music.patches]
@@ -22,6 +25,7 @@ patcher-args = "-e 'Change header' -Ocustom=configs/morphe/assets/Music/header -
 
 [Music-Experimental]
 apkmirror-dlurl = "https://www.apkmirror.com/apk/google-inc/youtube-music"
+uptodown-dlurl = "https://youtube-music.en.uptodown.com/android"
 patcher-args = "-e 'Change header' -Ocustom=configs/morphe/assets/Music/header -e 'Custom branding' -OcustomIcon=configs/morphe/assets/Music/branding -OcustomName='Morphe Music'"
 version = "exp"
 
@@ -30,6 +34,7 @@ version = "exp"
 
 [Reddit]
 apkmirror-dlurl = "https://www.apkmirror.com/apk/redditinc/reddit"
+uptodown-dlurl = "https://reddit-official-app.en.uptodown.com/android"
 patcher-args = "-e 'Custom branding name for Reddit' -OappName='Morphe Reddit'"
 
 [Reddit.patches]
@@ -37,6 +42,7 @@ patcher-args = "-e 'Custom branding name for Reddit' -OappName='Morphe Reddit'"
 
 [Reddit-Experimental]
 apkmirror-dlurl = "https://www.apkmirror.com/apk/redditinc/reddit"
+uptodown-dlurl = "https://reddit-official-app.en.uptodown.com/android"
 patcher-args = "-e 'Custom branding name for Reddit' -OappName='Morphe Reddit'"
 version = "exp"
 

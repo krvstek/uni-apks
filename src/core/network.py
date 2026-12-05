@@ -15,6 +15,7 @@ import os
 import random
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Self
 from urllib.parse import urlparse
@@ -137,7 +138,26 @@ class NetworkManager:
                 _retry_sleep(attempt)
         raise NetworkError(f"Request failed after {_MAX_ATTEMPTS} attempts: {url}") from last_exc
 
-    def download(self, url: str, dest: Path, headers: dict[str, str] | None = None) -> None:
+    def _download_parts(self, url: str, dest: Path, headers: dict[str, str] | None, parts: int, total: int) -> None:
+        size = -(-total // parts)
+
+        def fetch(start: int) -> None:
+            end = min(start + size, total) - 1
+            resp = self.session.get(url, timeout=(5, 300), stream=True, allow_redirects=True, headers=(headers or {}) | {"Range": f"bytes={start}-{end}"}, verify=True)
+            resp.raise_for_status()
+            with dest.open("r+b") as fh:
+                fh.seek(start)
+                for chunk in resp.iter_content(chunk_size=1048576):
+                    fh.write(chunk)
+                if fh.tell() != end + 1:
+                    raise req_exc.RequestException(f"Incomplete range {start}-{end} of {url}")
+
+        with dest.open("wb") as out:
+            out.truncate(total)
+        with ThreadPoolExecutor(parts) as pool:
+            list(pool.map(fetch, range(0, total, size)))
+
+    def download(self, url: str, dest: Path, headers: dict[str, str] | None = None, parts: int = 1) -> None:
         if dest.exists():
             return
 
@@ -154,7 +174,7 @@ class NetworkManager:
                 try:
                     with _get_lock(self._domain_locks, self._domain_mu, netloc):
                         time.sleep(0.5)
-                        resp = self.session.get(url, timeout=(5, 300), stream=True, allow_redirects=True, headers=headers, verify=True)
+                        resp = self.session.get(url, timeout=(5, 300), stream=True, allow_redirects=True, headers=(headers or {}) | {"Range": "bytes=0-0"} if parts > 1 else headers, verify=True)
 
                     if _is_challenge(resp):
                         epr(f"JS challenge detected for {url}, attempting solver bypass ({attempt}/{_MAX_ATTEMPTS})")
@@ -166,9 +186,13 @@ class NetworkManager:
                         _retry_sleep(attempt)
                         continue
 
-                    with tmp.open("wb") as fh:
-                        for chunk in resp.iter_content(chunk_size=1048576):
-                            fh.write(chunk)
+                    if parts > 1 and resp.status_code == 206:
+                        resp.close()
+                        self._download_parts(resp.url, tmp, headers, parts, int(resp.headers["content-range"].rpartition("/")[2]))
+                    else:
+                        with tmp.open("wb") as fh:
+                            for chunk in resp.iter_content(chunk_size=1048576):
+                                fh.write(chunk)
                     tmp.replace(dest)
                     return
                 except req_exc.RequestException as exc:
