@@ -3,14 +3,14 @@ apkmirror-dlurl = "https://www.apkmirror.com/apk/x-corp/twitter"
 uptodown-dlurl = "https://twitter.en.uptodown.com/android"
 
 [X.patches]
-"github:crimera/piko" = ["Browse tweet object", "Dynamic color"]
+"github:crimera/piko" = ["NewX: Browse tweet object"]
 
 [Twitter]
 apkmirror-dlurl = "https://www.apkmirror.com/apk/x-corp/twitter"
 uptodown-dlurl = "https://twitter.en.uptodown.com/android"
 
 [Twitter.patches]
-"github:crimera/piko" = ["Bring back twitter", "Browse tweet object", "Dynamic color"]
+"github:crimera/piko" = ["NewX: Browse tweet object", "NewX: Restore Twitter branding"]
 
 [Instagram]
 apkmirror-dlurl = "https://www.apkmirror.com/apk/instagram/instagram-instagram"
