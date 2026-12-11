@@ -56,6 +56,9 @@ Output APKs are saved to `build/`.
 
 ## ⚙️ Configuration
 
+> [!TIP]
+> You can use **[uni-gen](https://krvstek.github.io/uni-gen/)** to generate and validate `configs/<brand>/config.toml` (as well as optional root `config.toml` and `sig.txt`) directly in your browser, including loading supported apps and patches from a patch list.
+
 Configuration is split into two tiers:
 
 - **`config.toml`** (project root, optional) - global options only (`parallel-jobs`, `strict-sigcheck`, and global defaults for `cli-source`, `cli-version`, `arch`, `dpi`, `track-apk`). App tables are not allowed here.
