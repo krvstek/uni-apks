@@ -24,8 +24,6 @@ from curl_cffi import requests
 from curl_cffi.requests import Response
 from curl_cffi.requests import exceptions as req_exc
 
-from src.core.logger import epr
-
 _RETRY_DELAYS: tuple[int, ...] = (2, 4)
 _MAX_ATTEMPTS: int = len(_RETRY_DELAYS) + 1
 _SOLVER_URL: str = os.getenv("CF_SOLVER_URL", "http://localhost:8000")
@@ -54,12 +52,11 @@ def _is_challenge(resp: Response) -> bool:
         return "just a moment" in body or "turnstile" in body or "cf-mitigated" in resp.headers
     return False
 
-def _handle_status(resp: Response, url: str, attempt: int) -> bool:
+def _handle_status(resp: Response, url: str) -> bool:
     if resp.status_code == 404:
         raise ResourceNotFoundError(f"Not found (404): {url}")
 
     if resp.status_code == 403 or resp.status_code >= 500:
-        epr(f"HTTP {resp.status_code} for {url}, attempt {attempt}/{_MAX_ATTEMPTS}")
         return True
 
     if resp.status_code >= 400:
@@ -84,16 +81,16 @@ class NetworkManager:
     def gh_headers(self) -> dict[str, str]:
         return self._gh_headers
 
-    def _solve_challenge(self, url: str) -> bool:
+    def _solve_challenge(self, url: str) -> str | None:
         self._reset_session()
         try:
             resp = requests.get(f"{_SOLVER_URL}/cookies", params={"url": url}, timeout=60)
             if resp.status_code != 200:
-                return False
+                return f"solver returned HTTP {resp.status_code}"
 
             data = resp.json()
             if not isinstance(data, dict):
-                return False
+                return "solver returned invalid data"
 
             cookies = data.get("cookies", {})
             user_agent = data.get("user_agent")
@@ -107,36 +104,38 @@ class NetworkManager:
 
             if user_agent:
                 self.session.headers["User-Agent"] = user_agent
-            return True
+            return None
         except Exception as exc:
-            epr(f"Challenge solver error for {url}: {exc}")
-            return False
+            return f"solver error: {exc}"
+
+    def _retry_reason(self, resp: Response, url: str) -> str | None:
+        if _is_challenge(resp):
+            err = self._solve_challenge(url)
+            return f"JS challenge not bypassed ({err})" if err else "JS challenge not bypassed"
+        if _handle_status(resp, url):
+            return f"HTTP {resp.status_code}"
+        return None
 
     def get(self, url: str, headers: dict[str, str] | None = None) -> str:
         netloc = urlparse(url).netloc
         last_exc: Exception | None = None
+        reason: str | None = None
         for attempt in range(1, _MAX_ATTEMPTS + 1):
             try:
                 with _get_lock(self._domain_locks, self._domain_mu, netloc):
                     time.sleep(0.5)
                     resp = self.session.get(url, timeout=(5, 30), allow_redirects=True, headers=headers, verify=True)
 
-                if _is_challenge(resp):
-                    epr(f"JS challenge detected for {url}, attempting solver bypass ({attempt}/{_MAX_ATTEMPTS})")
-                    self._solve_challenge(url)
-                    _retry_sleep(attempt)
-                    continue
-
-                if _handle_status(resp, url, attempt):
+                if reason := self._retry_reason(resp, url):
                     _retry_sleep(attempt)
                     continue
 
                 return resp.text
             except req_exc.RequestException as exc:
                 last_exc = exc
-                epr(f"Request error for {url}, attempt {attempt}/{_MAX_ATTEMPTS}: {exc}")
+                reason = str(exc)
                 _retry_sleep(attempt)
-        raise NetworkError(f"Request failed after {_MAX_ATTEMPTS} attempts: {url}") from last_exc
+        raise NetworkError(f"Request failed after {_MAX_ATTEMPTS} attempts ({reason}): {url}") from last_exc
 
     def _download_parts(self, url: str, dest: Path, headers: dict[str, str] | None, parts: int, total: int) -> None:
         size = -(-total // parts)
@@ -170,19 +169,14 @@ class NetworkManager:
             tmp.unlink(missing_ok=True)
             netloc = urlparse(url).netloc
             last_exc: Exception | None = None
+            reason: str | None = None
             for attempt in range(1, _MAX_ATTEMPTS + 1):
                 try:
                     with _get_lock(self._domain_locks, self._domain_mu, netloc):
                         time.sleep(0.5)
                         resp = self.session.get(url, timeout=(5, 300), stream=True, allow_redirects=True, headers=(headers or {}) | {"Range": "bytes=0-0"} if parts > 1 else headers, verify=True)
 
-                    if _is_challenge(resp):
-                        epr(f"JS challenge detected for {url}, attempting solver bypass ({attempt}/{_MAX_ATTEMPTS})")
-                        self._solve_challenge(url)
-                        _retry_sleep(attempt)
-                        continue
-
-                    if _handle_status(resp, url, attempt):
+                    if reason := self._retry_reason(resp, url):
                         _retry_sleep(attempt)
                         continue
 
@@ -198,9 +192,9 @@ class NetworkManager:
                 except req_exc.RequestException as exc:
                     tmp.unlink(missing_ok=True)
                     last_exc = exc
-                    epr(f"Download error for {url}, attempt {attempt}/{_MAX_ATTEMPTS}: {exc}")
+                    reason = str(exc)
                     _retry_sleep(attempt)
-            raise NetworkError(f"Download failed after {_MAX_ATTEMPTS} attempts: {url}") from last_exc
+            raise NetworkError(f"Download failed after {_MAX_ATTEMPTS} attempts ({reason}): {url}") from last_exc
 
     def __enter__(self) -> Self:
         return self
